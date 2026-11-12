@@ -1,85 +1,212 @@
-<script setup>
-import { RouterLink, RouterView } from 'vue-router'
-import HelloWorld from './components/HelloWorld.vue'
-</script>
-
 <template>
-  <header>
-    <img alt="Vue logo" class="logo" src="@/assets/logo.svg" width="125" height="125" />
+  <div class="chat-container">
+    <h2>AI Chat 极简版</h2>
+    
+    <!-- 消息列表区域 -->
+    <el-scrollbar class="message-list" ref="scrollbarRef">
+      <div 
+        v-for="(msg, index) in messages" 
+        :key="index" 
+        :class="['message-item', msg.role]"
+      >
+        <div class="avatar">{{ msg.role === 'user' ? '我' : 'AI' }}</div>
+        <div class="content">{{ msg.content }}</div>
+      </div>
+    </el-scrollbar>
 
-    <div class="wrapper">
-      <HelloWorld msg="You did it!" />
-
-      <nav>
-        <RouterLink to="/">Home</RouterLink>
-        <RouterLink to="/about">About</RouterLink>
-      </nav>
+    <!-- 输入区域 -->
+    <div class="input-area">
+      <el-input 
+        v-model="userInput" 
+        placeholder="请输入你的问题..." 
+        @keyup.enter="sendMessage"
+        :disabled="isLoading"
+      />
+      <el-button type="primary" @click="sendMessage" :loading="isLoading">
+        发送
+      </el-button>
     </div>
-  </header>
-
-  <RouterView />
+  </div>
 </template>
 
+<script setup>
+import { ref, nextTick } from 'vue'
+
+// 状态管理
+const messages = ref([
+  { role: 'assistant', content: '你好！我是 AI 助手，有什么可以帮你的？' }
+])
+const userInput = ref('')
+const isLoading = ref(false)
+const scrollbarRef = ref(null)
+
+// 发送消息核心逻辑
+const sendMessage = async () => {
+  if (!userInput.value.trim() || isLoading.value) return
+
+  const userText = userInput.value
+  userInput.value = ''
+  isLoading.value = true
+
+  // 1. 把用户消息压入列表
+  messages.value.push({ role: 'user', content: userText })
+  
+  // 2. 预占一条空的 AI 消息，用于后面逐个字填入
+  messages.value.push({ role: 'assistant', content: '' })
+  const aiMsgIndex = messages.value.length - 1
+
+  scrollToBottom()
+
+  try {
+    // 3. 发起请求（注意路径带上了 /api 前缀，走 vite 代理）
+    const response = await fetch('/api/chat/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: 'web_test_01',
+        messages: [{ role: 'user', content: userText }]
+      })
+    })
+
+    if (!response.ok) throw new Error('网络请求失败')
+
+    // 4. 获取流式读取器
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = '' // 用于处理截断的 SSE 数据块
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+
+      // 将二进制流转为字符串，并追加到 buffer
+      // stream: true 必须加，防止中文字符被生硬截断导致乱码
+      buffer += decoder.decode(value, { stream: true })
+
+      // 按双换行切分 SSE 帧
+      const lines = buffer.split('\n\n')
+      
+      // 最后一段可能是不完整的，留在 buffer 里等下一次读取
+      buffer = lines.pop()
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue
+        
+        const jsonStr = line.slice(6).trim()
+        if (!jsonStr) continue
+
+        try {
+          const data = JSON.parse(jsonStr)
+          
+          if (data.token) {
+            // 5. 核心：把收到的 token 拼接到最后一条 AI 消息里
+            messages.value[aiMsgIndex].content += data.token
+            scrollToBottom()
+          }
+          if (data.error) {
+            messages.value[aiMsgIndex].content += `\n[错误: ${data.error}]`
+          }
+        } catch (e) {
+          console.error('解析 JSON 失败:', jsonStr)
+        }
+      }
+    }
+  } catch (error) {
+    messages.value[aiMsgIndex].content = '对话出错了，请检查后端服务是否启动。'
+  } finally {
+    isLoading.value = false
+    scrollToBottom()
+  }
+}
+
+// 自动滚动到底部
+const scrollToBottom = () => {
+  nextTick(() => {
+    const wrap = scrollbarRef.value?.wrapRef
+    if (wrap) {
+      wrap.scrollTop = wrap.scrollHeight
+    }
+  })
+}
+</script>
+
 <style scoped>
-header {
-  line-height: 1.5;
-  max-height: 100vh;
+.chat-container {
+  max-width: 1800px;
+  margin: 20px auto;
+  height: 90vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #dcdfe6;
+  border-radius: 8px;
+  background-color: #f5f7fa;
 }
 
-.logo {
-  display: block;
-  margin: 0 auto 2rem;
-}
-
-nav {
-  width: 100%;
-  font-size: 12px;
+h2 {
   text-align: center;
-  margin-top: 2rem;
+  padding: 10px;
+  margin: 0;
+  border-bottom: 1px solid #dcdfe6;
 }
 
-nav a.router-link-exact-active {
-  color: var(--color-text);
+.message-list {
+  flex: 1;
+  padding: 20px;
 }
 
-nav a.router-link-exact-active:hover {
-  background-color: transparent;
+.message-item {
+  display: flex;
+  margin-bottom: 20px;
 }
 
-nav a {
-  display: inline-block;
-  padding: 0 1rem;
-  border-left: 1px solid var(--color-border);
+.message-item.user {
+  flex-direction: row-reverse;
 }
 
-nav a:first-of-type {
-  border: 0;
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background-color: #409eff;
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  flex-shrink: 0;
 }
 
-@media (min-width: 1024px) {
-  header {
-    display: flex;
-    place-items: center;
-    padding-right: calc(var(--section-gap) / 2);
-  }
+.message-item.user .avatar {
+  background-color: #67c23a;
+  margin-left: 10px;
+}
 
-  .logo {
-    margin: 0 2rem 0 0;
-  }
+.message-item.assistant .avatar {
+  margin-right: 10px;
+}
 
-  header .wrapper {
-    display: flex;
-    place-items: flex-start;
-    flex-wrap: wrap;
-  }
+.content {
+  max-width: 70%;
+  padding: 10px 15px;
+  border-radius: 8px;
+  background-color: white;
+  border: 1px solid #ebeef5;
+  line-height: 1.5;
+  white-space: pre-wrap; /* 保留换行符 */
+  word-break: break-all;
+}
 
-  nav {
-    text-align: left;
-    margin-left: -1rem;
-    font-size: 1rem;
+.message-item.user .content {
+  background-color: #95d475;
+  color: white;
+  border: none;
+}
 
-    padding: 1rem 0;
-    margin-top: 1rem;
-  }
+.input-area {
+  display: flex;
+  padding: 15px;
+  border-top: 1px solid #dcdfe6;
+  background-color: white;
+  gap: 10px;
 }
 </style>
