@@ -1,14 +1,10 @@
 <template>
   <div class="chat-container">
     <h2>AI Chat 极简版</h2>
-    
+
     <!-- 消息列表区域 -->
     <el-scrollbar class="message-list" ref="scrollbarRef">
-      <div 
-        v-for="(msg, index) in messages" 
-        :key="index" 
-        :class="['message-item', msg.role]"
-      >
+      <div v-for="msg in messages" :key="msg.id" :class="['message-item', msg.role]">
         <div class="avatar">{{ msg.role === 'user' ? '我' : 'AI' }}</div>
         <div class="content">{{ msg.content }}</div>
       </div>
@@ -16,15 +12,16 @@
 
     <!-- 输入区域 -->
     <div class="input-area">
-      <el-input 
-        v-model="userInput" 
-        placeholder="请输入你的问题..." 
+      <el-input
+        type="textarea"
+        resize="none"
+        v-model="userInput"
+        placeholder="请输入你的问题..."
         @keyup.enter="sendMessage"
         :disabled="isLoading"
+        :autosize="{ minRows: 1, maxRows: 6 }"
       />
-      <el-button type="primary" @click="sendMessage" :loading="isLoading">
-        发送
-      </el-button>
+      <el-button type="primary" @click="sendMessage" :loading="isLoading"> 发送 </el-button>
     </div>
   </div>
 </template>
@@ -34,7 +31,7 @@ import { ref, nextTick } from 'vue'
 
 // 状态管理
 const messages = ref([
-  { role: 'assistant', content: '你好！我是 AI 助手，有什么可以帮你的？' }
+  { id: crypto.randomUUID(), role: 'assistant', content: '你好！我是 AI 助手，有什么可以帮你的？' },
 ])
 const userInput = ref('')
 const isLoading = ref(false)
@@ -49,10 +46,10 @@ const sendMessage = async () => {
   isLoading.value = true
 
   // 1. 把用户消息压入列表
-  messages.value.push({ role: 'user', content: userText })
-  
+  messages.value.push({ id: crypto.randomUUID(), role: 'user', content: userText })
+
   // 2. 预占一条空的 AI 消息，用于后面逐个字填入
-  messages.value.push({ role: 'assistant', content: '' })
+  messages.value.push({ id: crypto.randomUUID(), role: 'assistant', content: '' })
   const aiMsgIndex = messages.value.length - 1
 
   scrollToBottom()
@@ -64,8 +61,8 @@ const sendMessage = async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         session_id: 'web_test_01',
-        messages: [{ role: 'user', content: userText }]
-      })
+        messages: [{ role: 'user', content: userText }],
+      }),
     })
 
     if (!response.ok) throw new Error('网络请求失败')
@@ -85,19 +82,19 @@ const sendMessage = async () => {
 
       // 按双换行切分 SSE 帧
       const lines = buffer.split('\n\n')
-      
+
       // 最后一段可能是不完整的，留在 buffer 里等下一次读取
       buffer = lines.pop()
 
       for (const line of lines) {
         if (!line.startsWith('data: ')) continue
-        
+
         const jsonStr = line.slice(6).trim()
         if (!jsonStr) continue
 
         try {
           const data = JSON.parse(jsonStr)
-          
+
           if (data.token) {
             // 5. 核心：把收到的 token 拼接到最后一条 AI 消息里
             messages.value[aiMsgIndex].content += data.token
