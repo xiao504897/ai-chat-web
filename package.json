@@ -17,7 +17,7 @@
   "dependencies": {
     "element-plus": "^2.14.8",
     "pinia": "^4.0.3",
-    "vue": "rc",
+    "vue": "^3.3.4",
     "vue-router": "^5.3.1"
   },
   "devDependencies": {
@@ -42,11 +42,8 @@
     "vitest": "^4.1.11",
     "vue-eslint-parser": "^10.4.1"
   },
-  "engines": {
-    "node": "^22.18.0 || >=24.12.0"
-  },
   "overrides": {
-    "vue": "rc",
+    "@vue/compat": "rc",
     "@vue/compiler-core": "rc",
     "@vue/compiler-dom": "rc",
     "@vue/compiler-sfc": "rc",
@@ -58,6 +55,9 @@
     "@vue/runtime-vapor": "rc",
     "@vue/server-renderer": "rc",
     "@vue/shared": "rc",
-    "@vue/compat": "rc"
+    "vue": "^3.3.4"
+  },
+  "engines": {
+    "node": "^22.18.0 || >=24.12.0"
   }
 }
