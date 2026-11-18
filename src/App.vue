@@ -33,6 +33,11 @@ import { ref, nextTick } from 'vue'
 const messages = ref([
   { id: crypto.randomUUID(), role: 'assistant', content: '你好！我是 AI 助手，有什么可以帮你的？' },
 ])
+let sessionId = sessionStorage.getItem('session_id')
+if (!sessionId) {
+  sessionId = crypto.randomUUID()
+  sessionStorage.setItem('session_id', sessionId)
+}
 const userInput = ref('')
 const isLoading = ref(false)
 const scrollbarRef = ref(null)
@@ -60,7 +65,7 @@ const sendMessage = async () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        session_id: 'web_test_01',
+        session_id: sessionId,
         messages: [{ role: 'user', content: userText }],
       }),
     })
@@ -109,7 +114,8 @@ const sendMessage = async () => {
       }
     }
   } catch (error) {
-    messages.value[aiMsgIndex].content = '对话出错了，请检查后端服务是否启动。'
+    messages.value[aiMsgIndex].content += '\n对话出错了，请检查后端服务是否启动。'
+    console.error('发送消息失败:', error)
   } finally {
     isLoading.value = false
     scrollToBottom()
