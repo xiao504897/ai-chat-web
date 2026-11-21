@@ -4,12 +4,11 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 
 import App from './App.vue'
-import router from './router'
 
 const app = createApp(App)
 
 app.use(createPinia())
-app.use(router)
+// router 未接线（App.vue 无 router-view），脚手架残留已从构建路径移除
 
 // app.mount('#app')
 
