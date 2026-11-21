@@ -59,16 +59,30 @@ const sendMessage = async () => {
 
   scrollToBottom()
 
+  // 三指标测量点：请求发起时刻 / 首 token 到达时刻 / 是否超时
+  const t0 = performance.now()
+  let firstTokenAt = null
+  let timedOut = false
+
   try {
     // 3. 发起请求（注意路径带上了 /api 前缀，走 vite 代理）
-    const response = await fetch('/api/chat/stream', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        session_id: sessionId,
-        messages: [{ role: 'user', content: userText }],
-      }),
-    })
+    // fetch 本身失败 = 断网/服务不可达，打上 kind='network' 交给下方统一 catch 分流
+    let response
+    try {
+      response = await fetch('/api/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session_id: sessionId,
+          messages: [{ role: 'user', content: userText }],
+        }),
+      })
+    } catch (e) {
+      const err = new Error('network')
+      err.kind = 'network'
+      err.cause = e
+      throw err
+    }
 
     // if (!response.ok) throw new Error(response.status, '网络请求失败')
     if (!response.ok) {
@@ -83,18 +97,19 @@ const sendMessage = async () => {
     const decoder = new TextDecoder()
     let buffer = '' // 用于处理截断的 SSE 数据块
     let finishedByDoneFrame = false // 用于标记是否通过 SSE 的 done 帧结束
-    let timeOut = false
     let timerId = null
 
     while (true) {
-      timeOut = new Promise((resolve) => {
+      // 空闲超时：每圈新建 race，任一方胜出都立即 clearTimeout，只有连续 30s 无数据才算流死
+      const timeoutPromise = new Promise((resolve) => {
         timerId = setTimeout(() => {
           resolve({ timeOut: true })
         }, 30000)
-      }) // 30 秒后标记超时结束，避免无限等待
-      const result = await Promise.race([timeOut, reader.read()])
+      })
+      const result = await Promise.race([timeoutPromise, reader.read()])
 
       if (result.timeOut) {
+        timedOut = true
         clearTimeout(timerId)
         reader.cancel() // 超时，主动释放底层链接，避免白占资源。
         messages.value[aiMsgIndex].content += '\n对话超时'
@@ -133,6 +148,7 @@ const sendMessage = async () => {
 
           if (data.token) {
             // 5. 核心：把收到的 token 拼接到最后一条 AI 消息里
+            if (firstTokenAt === null) firstTokenAt = performance.now() // 三指标：首 token 到达
             messages.value[aiMsgIndex].content += data.token
             scrollToBottom()
           }
@@ -146,6 +162,13 @@ const sendMessage = async () => {
       if (finishedByDoneFrame) break
     }
     if (finishedByDoneFrame) reader.cancel() // 如果是 done 帧结束，主动释放底层链接，避免白占资源。
+
+    // 三指标：首 token 延迟 / 总耗时 / 是否超时
+    console.log(
+      `指标 | 首token延迟: ${firstTokenAt === null ? '未收到' : Math.round(firstTokenAt - t0) + 'ms'}` +
+        ` | 总耗时: ${Math.round(performance.now() - t0)}ms` +
+        ` | 是否超时: ${timedOut}`
+    )
   } catch (error) {
     if (error.kind === 'http') {
       messages.value[aiMsgIndex].content += `\n服务异常（${error.httpStatus}），请稍后重试`
