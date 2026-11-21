@@ -70,16 +70,40 @@ const sendMessage = async () => {
       }),
     })
 
-    if (!response.ok) throw new Error('网络请求失败')
+    // if (!response.ok) throw new Error(response.status, '网络请求失败')
+    if (!response.ok) {
+      const err = Error(`HTTP ${response.status}`)
+      err.kind = 'http'
+      err.httpStatus = response.status //number
+      throw err
+    }
 
     // 4. 获取流式读取器
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = '' // 用于处理截断的 SSE 数据块
+    let finishedByDoneFrame = false // 用于标记是否通过 SSE 的 done 帧结束
+    let timeOut = false
+    let timerId = null
 
     while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
+      timeOut = new Promise((resolve) => {
+        timerId = setTimeout(() => {
+          resolve({ timeOut: true })
+        }, 30000)
+      }) // 30 秒后标记超时结束，避免无限等待
+      const result = await Promise.race([timeOut, reader.read()])
+
+      if (result.timeOut) {
+        clearTimeout(timerId)
+        reader.cancel() // 超时，主动释放底层链接，避免白占资源。
+        messages.value[aiMsgIndex].content += '\n对话超时'
+        console.log('读取超时，结束对话')
+        break
+      }
+      const { done, value } = result
+      clearTimeout(timerId)
+      if (done) break // 结束读取器,主动释放底层链接，避免白占资源。
 
       // 将二进制流转为字符串，并追加到 buffer
       // stream: true 必须加，防止中文字符被生硬截断导致乱码
@@ -100,6 +124,13 @@ const sendMessage = async () => {
         try {
           const data = JSON.parse(jsonStr)
 
+          if (data.done) {
+            finishedByDoneFrame = true
+            console.log('对话结束，使用量:', data.usage)
+            // 结束标记，直接跳出循环
+            break
+          }
+
           if (data.token) {
             // 5. 核心：把收到的 token 拼接到最后一条 AI 消息里
             messages.value[aiMsgIndex].content += data.token
@@ -112,10 +143,17 @@ const sendMessage = async () => {
           console.error('解析 JSON 失败:', jsonStr)
         }
       }
+      if (finishedByDoneFrame) break
     }
+    if (finishedByDoneFrame) reader.cancel() // 如果是 done 帧结束，主动释放底层链接，避免白占资源。
   } catch (error) {
-    messages.value[aiMsgIndex].content += '\n对话出错了，请检查后端服务是否启动。'
-    console.error('发送消息失败:', error)
+    if (error.kind === 'http') {
+      messages.value[aiMsgIndex].content += `\n服务异常（${error.httpStatus}），请稍后重试`
+    } else if (error.kind === 'network') {
+      messages.value[aiMsgIndex].content += `\n网络连接失败，请检查网络`
+    } else {
+      throw error //没有分类标记 = 大概率是编程错误，让他炸出来，别混进用户文案
+    }
   } finally {
     isLoading.value = false
     scrollToBottom()
