@@ -21,7 +21,8 @@
         :disabled="isLoading"
         :autosize="{ minRows: 1, maxRows: 6 }"
       />
-      <el-button type="primary" @click="sendMessage" :loading="isLoading"> 发送 </el-button>
+      <el-button type="primary" @click="sendMessage" v-if="!isLoading"> 发送 </el-button>
+      <el-button type="danger" v-else @click="stopGeneration"> 停止 </el-button>
     </div>
   </div>
 </template>
@@ -41,10 +42,12 @@ if (!sessionId) {
 const userInput = ref('')
 const isLoading = ref(false)
 const scrollbarRef = ref(null)
+let controller = null //顶部，setup级，只留一个空引用。
 
 // 发送消息核心逻辑
 const sendMessage = async () => {
   if (!userInput.value.trim() || isLoading.value) return
+  controller = new AbortController() //每请求新建，用完作废。
 
   const userText = userInput.value
   userInput.value = ''
@@ -76,6 +79,7 @@ const sendMessage = async () => {
           session_id: sessionId,
           messages: [{ role: 'user', content: userText }],
         }),
+        signal: controller.signal, //挂在init上，和method平级
       })
     } catch (e) {
       const err = new Error('network')
@@ -167,11 +171,14 @@ const sendMessage = async () => {
     console.log(
       `指标 | 首token延迟: ${firstTokenAt === null ? '未收到' : Math.round(firstTokenAt - t0) + 'ms'}` +
         ` | 总耗时: ${Math.round(performance.now() - t0)}ms` +
-        ` | 是否超时: ${timedOut}`
+        ` | 是否超时: ${timedOut}`,
     )
   } catch (error) {
     if (error.kind === 'http') {
       messages.value[aiMsgIndex].content += `\n服务异常（${error.httpStatus}），请稍后重试`
+    } else if (error.name === 'AbortError') {
+      // 用户主动停：保留已收内容 + 标注，不弹错误
+      messages.value[aiMsgIndex].content += '\n（已停止）'
     } else if (error.kind === 'network') {
       messages.value[aiMsgIndex].content += `\n网络连接失败，请检查网络`
     } else {
@@ -179,6 +186,7 @@ const sendMessage = async () => {
     }
   } finally {
     isLoading.value = false
+    controller = null
     scrollToBottom()
   }
 }
@@ -191,6 +199,10 @@ const scrollToBottom = () => {
       wrap.scrollTop = wrap.scrollHeight
     }
   })
+}
+
+const stopGeneration = () => {
+  controller.abort()
 }
 </script>
 
