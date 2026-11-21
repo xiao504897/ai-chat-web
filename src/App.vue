@@ -11,11 +11,16 @@
 </template>
 
 <script setup>
+// ============================================================
+// 【组装层】App.vue —— 目标：永远"没有可改的东西"
+// 只干三件事：调 useChat 拿状态和动作；把数据往下传给 MessageList；
+// 把事件往上接回 useChat。40 行封顶，任何需求来了都能回答
+// "改哪个文件"——如果答案经常是 App.vue，说明分层在退化。
+// ============================================================
 import MessageList from './components/MessageList.vue'
 import Composer from './components/Composer.vue'
 import { useChat } from './composables/useChat'
 
-// App.vue 只做组装：状态和动作全部来自 useChat，渲染拆给两个子组件
 const { messages, isLoading, sendMessage, stopGeneration } = useChat()
 </script>
 

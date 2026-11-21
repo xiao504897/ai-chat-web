@@ -1,8 +1,14 @@
+// ============================================================
+// 【业务编排层】composables/useChat.js
+// 职责：把传输层 yield 出来的事件翻译成界面状态。懂"聊天"，
+//   但既不懂 SSE 帧格式（那是 chat.js 的事），也不懂按钮和滚动（那是组件的事）。
+// composable = "把一段有状态的业务逻辑抽成一个可复用的函数"，
+//   是 Vue3 替代 mixins 的标准做法：谁用谁调用，状态天然独立。
+// 为什么单独成层：加指标、改文案、换状态结构，只改这里。
+// ============================================================
 import { ref } from 'vue'
 import { streamChat } from '../api/chat'
 
-// 业务编排层：消息列表 / loading / 停止句柄 / 三指标。
-// 职责是把传输层 yield 出来的事件翻译成界面状态；不碰 fetch，也不碰 DOM。
 export function useChat() {
   const messages = ref([
     { id: crypto.randomUUID(), role: 'assistant', content: '你好！我是 AI 助手，有什么可以帮你的？' },

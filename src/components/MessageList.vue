@@ -5,6 +5,14 @@
 </template>
 
 <script setup>
+// ============================================================
+// 【展示层】MessageList.vue —— 列表容器 + 滚动归自己管
+// 边界规则：只接收 messages 数组（props 向下流），不调任何业务函数。
+// 数据驱动思想的典型体现：旧版 sendMessage 里散落三处手动
+// scrollToBottom()，现在改成"数据变了就滚"——业务层根本不知道
+// 有滚动这回事。将来换虚拟列表、加分页，改动也被隔离在这个文件里。
+// key 用消息自带的 UUID 而非数组下标：列表非尾部变更时 DOM 不会错位。
+// ============================================================
 import { ref, watch, nextTick } from 'vue'
 import MessageItem from './MessageItem.vue'
 

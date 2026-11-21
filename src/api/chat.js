@@ -1,13 +1,29 @@
-// 纯传输层：fetch + SSE 分帧 + 空闲超时。本文件禁止出现任何 Vue / DOM API。
-// 事件协议（yield 给消费方，都是"预期内的业务分支"）：
-//   { type: 'token', text }      增量文本
-//   { type: 'done', usage }      done 帧（协议终点）
-//   { type: 'error', message }   流内业务错误帧
-//   { type: 'timeout' }          连续 30s 无数据
-// 异常（throw 给消费方 catch，都是"根本没开始/被掐断"）：
-//   err.kind === 'network'       传输层失败（fetch 本身没连上）
-//   err.kind === 'http'          连上了但响应非 200（err.httpStatus）
-//   AbortError                   消费方 abort（signal 由外部传入）
+// ============================================================
+// 【传输层】api/chat.js
+// 职责：只懂两件事——HTTP 怎么发、SSE 协议帧怎么切。
+// 边界规则：本文件禁止出现 vue / DOM API。检验标准：把它复制到
+//   任何 React / 原生 JS 项目里也能直接用。做不到就说明有泄漏。
+// 为什么单独成层：将来 SSE 协议变了（换平台、换帧格式），只改这里。
+//
+// 对外契约（这是整个应用最重要的一份"接口设计"）：
+//   预期内的业务分支 → yield 事件，消费方用 switch 处理：
+//     { type: 'token', text }      增量文本
+//     { type: 'done', usage }      done 帧（协议终点）
+//     { type: 'error', message }   流内业务错误帧
+//     { type: 'timeout' }          连续 30s 无数据
+//   预期外的失败 → throw 异常，消费方用 catch 处理：
+//     err.kind === 'network'       传输层失败（fetch 本身没连上）
+//     err.kind === 'http'          连上了但响应非 200（err.httpStatus）
+//     AbortError                   消费方 abort（signal 由外部传入）
+//   判断口诀："预期内的失败不是异常"——超时/流内错误 UI 要保留已收
+//   内容再追加文案，走异常通道会和真异常混在一起没法分流。
+//
+// 为什么用异步生成器（async function*）而不是回调注册表：
+//   回调 = 传输层"推"、UI 被动接，控制权倒置；生成器 = UI 用
+//   for await 主动"拉"，节奏在消费方。附带福利：消费方 break /
+//   抛异常 / 正常耗尽时，JS 自动调用生成器的 return() 触发 finally，
+//   所以资源清理只需在 finally 写一次，不需要旧版的信号旗分情况判断。
+// ============================================================
 
 const IDLE_TIMEOUT_MS = 30000
 
