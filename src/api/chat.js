@@ -25,7 +25,7 @@
 //   所以资源清理只需在 finally 写一次，不需要旧版的信号旗分情况判断。
 // ============================================================
 
-const IDLE_TIMEOUT_MS = 30000
+const IDLE_TIMEOUT_MS = 30000 //30s
 
 export async function* streamChat({ userText, sessionId, signal }) {
   // 1. 建立连接
