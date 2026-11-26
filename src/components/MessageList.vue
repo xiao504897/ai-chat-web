@@ -30,10 +30,21 @@ const scrollToBottom = () => {
   })
 }
 
+watch(
+  () => props.messages.length,
+  () => scrollToBottom(),
+)
+
 // 消息条数变化（新增气泡）或最后一条内容增长（token 拼接）时自动贴底
 watch(
   () => [props.messages.length, props.messages[props.messages.length - 1]?.content],
-  scrollToBottom,
+  () => {
+    const wrap = scrollbarRef.value?.wrapRef
+    if (!wrap) return
+    //watch 默认 flush:'pre',这是DOM还没有更新，读到的是追加前的距离。
+    const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80
+    if (nearBottom) scrollToBottom()
+  },
 )
 </script>
 
