@@ -35,13 +35,14 @@ watch(
   () => scrollToBottom(),
 )
 
-// 消息条数变化（新增气泡）或最后一条内容增长（token 拼接）时自动贴底
+// 最后一条内容增长（token 逐字追加）：只在用户本来贴底时跟随，
+// 主动上翻看历史时不抢滚动条。新增消息的贴底由上面按 length 的 watch 负责。
 watch(
-  () => [props.messages.length, props.messages[props.messages.length - 1]?.content],
+  () => props.messages[props.messages.length - 1]?.content,
   () => {
     const wrap = scrollbarRef.value?.wrapRef
     if (!wrap) return
-    //watch 默认 flush:'pre',这是DOM还没有更新，读到的是追加前的距离。
+    // watch 默认 flush:'pre'，此刻 DOM 还没更新，读到的是追加前的距离
     const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80
     if (nearBottom) scrollToBottom()
   },
