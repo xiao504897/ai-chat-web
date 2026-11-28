@@ -27,6 +27,32 @@
 
 const IDLE_TIMEOUT_MS = 30000 //30s
 
+// 把一块文本解析成事件列表；返回值里 rest 是不完整的尾帧，要留在 buffer 等下一轮
+export function parseFrames(text) {
+  const events = []
+  const frames = text.split('\n\n')
+  const rest = frames.pop() // 最后一段可能不完整，退回去
+  for (const frame of frames) {
+    if (!frame.startsWith('data: ')) continue
+    const jsonStr = frame.slice(6).trim()
+    if (!jsonStr) continue
+    let data
+    try {
+      data = JSON.parse(jsonStr)
+    } catch (e) {
+      console.error('解析 JSON 失败:', jsonStr)
+      continue
+    }
+    if (data.done) {
+      events.push({ type: 'done', usage: data.usage })
+      break
+    } // done 即终点
+    if (data.token) events.push({ type: 'token', text: data.token })
+    if (data.error) events.push({ type: 'error', message: data.error })
+  }
+  return { events, rest }
+}
+
 export async function* streamChat({ userText, sessionId, signal }) {
   // 1. 建立连接
   let response
@@ -81,35 +107,23 @@ export async function* streamChat({ userText, sessionId, signal }) {
       if (done) break // 自然 EOF：服务端关闭了流
 
       // 将二进制流转为字符串，追加到 buffer（stream: true 防止中文被生硬截断导致乱码）
-      buffer += decoder.decode(value, { stream: true })
+      const { events, rest } = parseFrames(buffer + decoder.decode(value, { stream: true }))
+      buffer = rest
 
-      // 按双换行切分 SSE 帧；最后一段可能是不完整的，留在 buffer 里等下一次读取
-      const frames = buffer.split('\n\n')
-      buffer = frames.pop()
-
-      for (const frame of frames) {
-        if (!frame.startsWith('data: ')) continue
-
-        const jsonStr = frame.slice(6).trim()
-        if (!jsonStr) continue
-
-        let data
-        try {
-          data = JSON.parse(jsonStr)
-        } catch (e) {
-          console.error('解析 JSON 失败:', jsonStr)
-          continue
-        }
-
-        // 按字段存在性分流，不依赖固定帧形（不同兼容平台 chunk 结构有差异）
-        if (data.done) {
-          yield { type: 'done', usage: data.usage }
-          return // done 帧即终点，退出生成器 → finally 里 cancel 释放连接
-        }
-        if (data.token) yield { type: 'token', text: data.token }
-        if (data.error) yield { type: 'error', message: data.error }
+      for (const ev of events) {
+        yield ev
+        if (ev.type === 'done') return
       }
     }
+    // ── EOF 收尾：补上两道原本缺失的收口 ──
+    // ① decoder 内部还压着半个多字节字符，无参 decode() 把它冲刷出来
+    buffer += decoder.decode()
+    // ② buffer 里可能还剩最后一帧（对端没按 \n\n 收尾）：补齐分隔符后尽力解析一次
+    if (buffer.trim()) {
+      const { events } = parseFrames(buffer + '\n\n')
+      for (const ev of events) yield ev
+    }
+    buffer = ''
   } finally {
     // 所有退出路径（done / 超时 / EOF / abort / 消费方 break）统一在这里释放底层连接。
     // 对已关闭的流再 cancel 是无害的空操作，所以不需要像旧版那样分情况判断。
