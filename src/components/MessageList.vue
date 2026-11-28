@@ -21,31 +21,26 @@ import MessageItem from './MessageItem.vue'
 const props = defineProps({ messages: { type: Array, required: true } })
 const scrollbarRef = ref(null)
 
-const scrollToBottom = () => {
+const isNearBottom = (wrap) => wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80
+
+// force=true：新增消息，无条件贴底；force=false：流式追加，写之前仍在底部才跟
+const scrollToBottom = (force) => {
   nextTick(() => {
     const wrap = scrollbarRef.value?.wrapRef
-    if (wrap) {
-      wrap.scrollTop = wrap.scrollHeight
-    }
+    if (!wrap) return
+    if (!force && !isNearBottom(wrap)) return // 判据取在写入前的实时位置
+    wrap.scrollTop = wrap.scrollHeight
   })
 }
 
 watch(
   () => props.messages.length,
-  () => scrollToBottom(),
+  () => scrollToBottom(true),
 )
 
-// 最后一条内容增长（token 逐字追加）：只在用户本来贴底时跟随，
-// 主动上翻看历史时不抢滚动条。新增消息的贴底由上面按 length 的 watch 负责。
 watch(
   () => props.messages[props.messages.length - 1]?.content,
-  () => {
-    const wrap = scrollbarRef.value?.wrapRef
-    if (!wrap) return
-    // watch 默认 flush:'pre'，此刻 DOM 还没更新，读到的是追加前的距离
-    const nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 80
-    if (nearBottom) scrollToBottom()
-  },
+  () => scrollToBottom(false),
 )
 </script>
 
