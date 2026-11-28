@@ -27,8 +27,8 @@
 import { ref } from 'vue'
 
 // 输入组件：文本自己管（局部状态），只向上发事件；不知道请求怎么发、怎么停
-const props = defineProps({ isLoading: { type: Boolean, default: false } })
-const emit = defineEmits(['send', 'stop'])
+const props = defineProps({ isLoading: { type: Boolean, default: false } }) //接收父组件信息
+const emit = defineEmits(['send', 'stop']) //向父组件发送信息
 const text = ref('')
 
 const send = () => {

@@ -11,7 +11,11 @@ import { streamChat } from '../api/chat'
 
 export function useChat() {
   const messages = ref([
-    { id: crypto.randomUUID(), role: 'assistant', content: '你好！我是 AI 助手，有什么可以帮你的？' },
+    {
+      id: crypto.randomUUID(),
+      role: 'assistant',
+      content: '你好！我是 AI 助手，有什么可以帮你的？',
+    },
   ])
   const isLoading = ref(false)
   let controller = null // setup 级只留一个空引用；每请求新建，用完作废
