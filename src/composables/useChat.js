@@ -14,7 +14,7 @@ export function useChat() {
     {
       id: crypto.randomUUID(),
       role: 'assistant',
-      content: '你好！我是 AI 助手，有什么可以帮你的？',
+      content: '你好！我是 大肥鱼 ，有什么可以帮你哒？',
     },
   ])
   const isLoading = ref(false)
