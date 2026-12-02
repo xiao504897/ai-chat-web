@@ -9,10 +9,21 @@
 import { ref } from 'vue'
 import { streamChat } from '../api/chat'
 
+// crypto.randomUUID 只在安全上下文（https / localhost）可用；
+// 公网裸 IP 的 http 页面里它是 undefined，这里给一个等价退路。
+const randomId = () => {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const b = crypto.getRandomValues(new Uint8Array(16))
+  b[6] = (b[6] & 0x0f) | 0x40 // 版本 4
+  b[8] = (b[8] & 0x3f) | 0x80 // variant 10
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
 export function useChat() {
   const messages = ref([
     {
-      id: crypto.randomUUID(),
+      id: randomId(),
       role: 'assistant',
       content: '你好！我是 大肥鱼 ，有什么可以帮你哒？',
     },
@@ -23,7 +34,7 @@ export function useChat() {
   // session_id：标签页打开时生成一次，sessionStorage 持久化
   let sessionId = sessionStorage.getItem('session_id')
   if (!sessionId) {
-    sessionId = crypto.randomUUID()
+    sessionId = randomId()
     sessionStorage.setItem('session_id', sessionId)
   }
 
@@ -32,8 +43,8 @@ export function useChat() {
     controller = new AbortController()
 
     // 1. 把用户消息压入列表  2. 预占一条空的 AI 消息，用于后面逐个 token 填入
-    messages.value.push({ id: crypto.randomUUID(), role: 'user', content: userText })
-    messages.value.push({ id: crypto.randomUUID(), role: 'assistant', content: '' })
+    messages.value.push({ id: randomId(), role: 'user', content: userText })
+    messages.value.push({ id: randomId(), role: 'assistant', content: '' })
     const aiMsg = messages.value[messages.value.length - 1] // 直接拿对象引用，不再按下标取
 
     isLoading.value = true
